@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moodreel</title>
+  <link rel="preload" href="fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="hero-bg" aria-hidden="true"><div id="wall" class="wall"></div></div>
+  <div class="ambient" aria-hidden="true">
+    <div class="orb one"></div>
+    <div class="orb two"></div>
+    <div class="orb three"></div>
+  </div>
+
+  <main>
+    <nav class="topbar">
+      <span class="brand">Moodreel</span>
+      <div class="nav-links">
+        <button type="button" id="watchlist-open" class="link">Watchlist <span id="watchlist-count" class="count"></span></button>
+        <button type="button" id="about-open" class="link">About</button>
+      </div>
+    </nav>
+
+    <header>
+      <h1>What are you in <em>the mood</em> for?</h1>
+      <p>Five films picked for how you feel tonight, and where to stream them.</p>
+    </header>
+
+    <section id="panel" class="panel">
+      <div id="summary" class="summary" hidden>
+        <span id="summary-text"></span>
+        <button type="button" id="edit" class="secondary small">Edit</button>
+      </div>
+
+      <div id="controls" class="controls">
+        <div class="field">
+          <span class="label" id="language-label">Language</span>
+          <div id="languages" class="chips" role="group" aria-labelledby="language-label"></div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <span class="label" id="era-label">Released</span>
+            <div id="eras" class="chips" role="group" aria-labelledby="era-label"></div>
+          </div>
+          <div class="field">
+            <span class="label" id="length-label">Length</span>
+            <div id="lengths" class="chips" role="group" aria-labelledby="length-label"></div>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="label" id="services-label">Only on my services <span class="soft">US · leave empty for all</span></span>
+          <div id="services" class="chips" role="group" aria-labelledby="services-label"></div>
+        </div>
+
+        <label class="toggle">
+          <input type="checkbox" id="family">
+          <span class="track-ui" aria-hidden="true"></span>
+          Family friendly <span class="soft">hides R and A rated films</span>
+        </label>
+
+        <div class="segmented" role="tablist" aria-label="Find films by">
+          <button type="button" role="tab" data-mode="mood">Mood</button>
+          <button type="button" role="tab" data-mode="genre">Genre</button>
+          <button type="button" role="tab" data-mode="top">Top rated</button>
+          <button type="button" role="tab" data-mode="foryou">For you</button>
+        </div>
+
+        <div id="mood-panel" class="field">
+          <form id="describe" class="describe">
+            <input id="describe-text" type="text" maxlength="160" autocomplete="off"
+                   placeholder="Describe your mood, e.g. long week, need something light" aria-label="Describe your mood">
+            <button type="submit" class="secondary">Read my mood</button>
+          </form>
+          <span class="label" id="mood-label">Or pick one</span>
+          <div id="moods" class="chips" role="group" aria-labelledby="mood-label"></div>
+          <div id="direction-field" class="field" hidden>
+            <span class="label" id="direction-label">What would help?</span>
+            <div id="directions" class="chips" role="group" aria-labelledby="direction-label"></div>
+          </div>
+        </div>
+
+        <div id="genre-panel" class="field" hidden>
+          <span class="label" id="genre-label">Pick up to three</span>
+          <div id="genres" class="chips" role="group" aria-labelledby="genre-label"></div>
+        </div>
+
+        <p id="top-panel" class="hint" hidden>The best rated films, averaged across IMDb, Rotten Tomatoes, Metacritic and TMDB.</p>
+
+        <div id="foryou-panel" class="field" hidden>
+          <p id="history" class="hint"></p>
+          <button type="button" id="clear" class="link">Clear history</button>
+        </div>
+
+        <div class="actions">
+          <button type="button" id="go" class="primary">Find films</button>
+          <button type="button" id="surprise" class="secondary">Surprise me</button>
+        </div>
+      </div>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <p id="support" class="support" hidden></p>
+
+    <h2 id="results-title" class="section-title" hidden></h2>
+    <section id="results" class="grid" aria-live="polite"></section>
+
+    <section id="also" hidden>
+      <h2 class="section-title">Same vibe</h2>
+      <div id="also-list" class="row"></div>
+      <button type="button" id="shuffle" class="secondary">Show different ones</button>
+    </section>
+
+    <dialog id="sheet" class="sheet" aria-labelledby="sheet-title"></dialog>
+
+    <dialog id="about" class="about">
+      <h2>About Moodreel</h2>
+      <h3>How picks work</h3>
+      <ol>
+        <li>TMDB is searched for films in your language, era and length, in the genres that fit your mood, and on your services if you chose any.</li>
+        <li>Films you liked or skipped are removed. Family friendly drops R and A rated films. If you say you feel low, lonely or anxious, films about suicide or self-harm are left out.</li>
+        <li>An open-weight model reads the rest and picks the five that fit your mood best, plus a few with the same vibe. It can only choose from that list.</li>
+      </ol>
+      <h3>Credits</h3>
+      <p>Movie data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.
+        Streaming availability by JustWatch. Ratings via OMDb. Trailers via YouTube.</p>
+      <p>Your likes, skips and watchlist are saved only in this browser.</p>
+      <form method="dialog"><button class="secondary">Close</button></form>
+    </dialog>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

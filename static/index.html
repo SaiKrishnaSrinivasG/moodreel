@@ -36,6 +36,18 @@
       </div>
 
       <div id="controls" class="controls">
+        <div class="field ask-field">
+          <form id="ask" class="describe">
+            <input id="ask-text" type="text" maxlength="200" autocomplete="off"
+                   placeholder="Ask for anything: an actor, a vibe, a film you loved, or how you feel"
+                   aria-label="What do you want to watch?">
+            <button type="submit" class="primary">Ask</button>
+          </form>
+          <div id="examples" class="chips examples" aria-label="Examples"></div>
+        </div>
+
+        <div class="divider"><span>or browse</span></div>
+
         <div class="field">
           <span class="label" id="language-label">Language</span>
           <div id="languages" class="chips" role="group" aria-labelledby="language-label"></div>
@@ -71,12 +83,7 @@
         </div>
 
         <div id="mood-panel" class="field">
-          <form id="describe" class="describe">
-            <input id="describe-text" type="text" maxlength="160" autocomplete="off"
-                   placeholder="Describe your mood, e.g. long week, need something light" aria-label="Describe your mood">
-            <button type="submit" class="secondary">Read my mood</button>
-          </form>
-          <span class="label" id="mood-label">Or pick one</span>
+          <span class="label" id="mood-label">How are you feeling?</span>
           <div id="moods" class="chips" role="group" aria-labelledby="mood-label"></div>
           <div id="direction-field" class="field" hidden>
             <span class="label" id="direction-label">What would help?</span>

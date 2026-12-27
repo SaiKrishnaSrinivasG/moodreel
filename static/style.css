@@ -114,6 +114,12 @@ header p { margin: 18px 0 0; color: #d4d4db; font-size: 1.15rem; text-shadow: 0 
   background: rgba(17, 17, 19, .6); color: var(--text); font: inherit;
 }
 .describe input::placeholder { color: #75757f; }
+#ask-text { font-size: 1.05rem; padding: 15px 18px; }
+.ask-field .primary { padding: 0 28px; }
+.divider { display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .12em; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.examples .chip { font-size: .84rem; padding: 6px 12px; background: transparent; border-color: var(--border); color: #c8c8cf; }
+.examples .chip:hover { color: var(--text); border-color: #45454d; }
 
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 4px; }
 .primary { display: inline-flex; align-items: center; gap: 8px; background: var(--accent); color: var(--accent-ink); font-weight: 600; padding: 11px 24px; border-radius: 10px; transition: filter .15s; }

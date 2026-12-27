@@ -3,10 +3,17 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const YOUTUBE_KEY = /^[A-Za-z0-9_-]{6,20}$/;
 const prefs = load("moodreel.prefs", { services: [], family: false, language: "en" });
 const state = {
-  mode: "mood", language: prefs.language, era: "any", length: "any",
+  mode: "mood", tab: "mood", language: prefs.language, era: "any", length: "any",
   services: prefs.services, family: prefs.family,
-  mood: null, direction: "flip", genres: [], page: 1,
+  mood: null, direction: "flip", genres: [], ask: "", page: 1,
 };
+const EXAMPLES = [
+  "Light-hearted Adam Sandler comedies",
+  "Sci-fi like Inception",
+  "90s Tamil romance",
+  "Feeling low, want something funny",
+  "A heist movie with a twist",
+];
 const taste = load("moodreel", { liked: [], disliked: [] });
 let saved = load("moodreel.saved", []).filter((m) => m && Number.isInteger(m.id) && typeof m.title === "string");
 let options;
@@ -102,16 +109,16 @@ function render() {
 
   $("#family").checked = state.family;
   document.querySelectorAll(".segmented button").forEach((b) => {
-    b.classList.toggle("active", b.dataset.mode === state.mode);
-    b.setAttribute("aria-selected", String(b.dataset.mode === state.mode));
+    b.classList.toggle("active", b.dataset.mode === state.tab);
+    b.setAttribute("aria-selected", String(b.dataset.mode === state.tab));
   });
-  for (const name of ["mood", "genre", "top", "foryou"]) $(`#${name}-panel`).hidden = name !== state.mode;
+  for (const name of ["mood", "genre", "top", "foryou"]) $(`#${name}-panel`).hidden = name !== state.tab;
   persist();
   paint();
 }
 
 function paint() {
-  const key = state.mode === "mood" ? state.mood || "default" : state.mode === "genre" ? "default" : state.mode;
+  const key = state.mode === "mood" ? state.mood || "default" : PALETTES[state.mode] ? state.mode : "default";
   document.querySelectorAll(".orb").forEach((orb, i) => (orb.style.backgroundColor = PALETTES[key][i]));
 }
 
@@ -120,6 +127,7 @@ function summary() {
   if (state.era !== "any") parts.push(options.eras[state.era]);
   if (state.mode === "mood" && state.mood) parts.push(`${options.moods[state.mood].label}, ${options.moods[state.mood][state.direction]}`);
   if (state.mode === "genre") parts.push(state.genres.map(title).join(" or "));
+  if (state.mode === "ask") parts.push(`"${state.ask}"`);
   if (state.mode === "top") parts.push("Top rated");
   if (state.mode === "foryou") parts.push("For you");
   if (state.length !== "any") parts.push(options.runtimes[state.length]);
@@ -317,6 +325,11 @@ function requestUrl() {
     params.set("genre", state.genres.join(","));
     return `/api/recommend?${params}`;
   }
+  if (state.mode === "ask") {
+    if (state.ask.length < 3) return null;
+    params.set("text", state.ask);
+    return `/api/ask?${params}`;
+  }
   if (state.mode === "top") return `/api/top?${params}`;
   if (!taste.liked.length) return null;
   params.set("liked", taste.liked.slice(-5).join(","));
@@ -339,7 +352,7 @@ function emptyMessage() {
 async function recommend() {
   const url = requestUrl();
   if (!url) {
-    const need = { mood: "Pick a mood first.", genre: "Pick at least one genre.", foryou: "Like a few films first." };
+    const need = { mood: "Pick a mood first.", ask: "Type at least a few words.", genre: "Pick at least one genre.", foryou: "Like a few films first." };
     return status(need[state.mode], true);
   }
 
@@ -362,31 +375,14 @@ async function recommend() {
     $("#also-list").hidden = !data.also_try.length;
     $("#also").querySelector("h2").hidden = !data.also_try.length;
     $("#shuffle").hidden = state.mode === "foryou";
-    if (!data.picks.length) status(emptyMessage(), true);
+    if (data.understood) status(`Searched for: ${data.understood}`);
+    if (!data.picks.length && !data.support) status(emptyMessage(), true);
     showSupport(data.support);
   } catch (err) {
     $("#results").replaceChildren();
     status(err.message, true);
   } finally {
     $("#go").disabled = false;
-  }
-}
-
-async function readMood(event) {
-  event.preventDefault();
-  const text = $("#describe-text").value.trim();
-  if (text.length < 2) return;
-  status("Reading your mood…");
-  try {
-    const res = await fetch(`/api/interpret?${new URLSearchParams({ text })}`);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Couldn't read that one.");
-    Object.assign(state, { mode: "mood", mood: data.mood, direction: data.direction, page: 1 });
-    render();
-    showSupport(data.support);
-    recommend();
-  } catch (err) {
-    status(err.message, true);
   }
 }
 
@@ -405,6 +401,7 @@ function surprise() {
   const keys = Object.keys(options.moods);
   Object.assign(state, {
     mode: "mood",
+    tab: "mood",
     mood: keys[Math.floor(Math.random() * keys.length)],
     direction: Math.random() < 0.5 ? "match" : "flip",
     page: 1 + Math.floor(Math.random() * 3),
@@ -466,14 +463,25 @@ async function init() {
   loadWall();
   parallax();
 
-  document.querySelectorAll(".segmented button").forEach((b) => (b.onclick = () => { state.mode = b.dataset.mode; status(); render(); }));
+  document.querySelectorAll(".segmented button").forEach((b) => (b.onclick = () => { state.tab = state.mode = b.dataset.mode; status(); render(); }));
   $("#family").onchange = (e) => { state.family = e.target.checked; render(); };
-  $("#go").onclick = () => { state.page = 1; recommend(); };
+  $("#go").onclick = () => { state.mode = state.tab; state.page = 1; recommend(); };
   $("#surprise").onclick = surprise;
   $("#shuffle").onclick = () => { state.page = (state.page % 5) + 1; recommend(); };
   $("#clear").onclick = () => { taste.liked = []; taste.disliked = []; persist(); };
   $("#edit").onclick = () => { collapse(false); $("#panel").scrollIntoView({ behavior: calm ? "auto" : "smooth" }); };
-  $("#describe").onsubmit = readMood;
+  $("#ask").onsubmit = (e) => {
+    e.preventDefault();
+    Object.assign(state, { mode: "ask", ask: $("#ask-text").value.trim(), page: 1 });
+    render();
+    recommend();
+  };
+  $("#examples").replaceChildren(...EXAMPLES.map((text) => chip(text, false, () => {
+    $("#ask-text").value = text;
+    Object.assign(state, { mode: "ask", ask: text, page: 1 });
+    render();
+    recommend();
+  })));
   $("#watchlist-open").onclick = showWatchlist;
   $("#about-open").onclick = () => $("#about").showModal();
   $("#sheet").addEventListener("close", () => $("#sheet").replaceChildren());

@@ -13,13 +13,15 @@ from fastapi.staticfiles import StaticFiles
 
 from . import config, llm, tmdb
 from .catalog import (CRISIS, DIRECTORS, ERAS, GENRES, LANGUAGES, MOODS, RUNTIMES, SERVICES, SUPPORT_MOODS,
-                      SUPPORT_NOTE, SUPPORT_URL)
+                      SUPPORT_NOTE, SUPPORT_URL, TONES)
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 _hits = defaultdict(deque)
 Page = Query(1, ge=1, le=5)
 Skip = Query("", max_length=800)
 SUPPORT = {"text": SUPPORT_NOTE, "url": SUPPORT_URL}
+NAME = re.compile(r"^[^\W\d_][\w .'-]{1,59}$")
+WORD = re.compile(r"^[a-z0-9][a-z0-9 '-]{1,29}$")
 
 
 class Filters(NamedTuple):
@@ -241,21 +243,123 @@ async def for_you(request: Request, language: str, liked: str = Query(..., max_l
         return await curate(client, viewer + describe(f), candidates)
 
 
-@app.get("/api/interpret")
-async def interpret(request: Request, text: str = Query(..., min_length=2, max_length=160)):
-    """Turn a free-text mood into one of the fixed moods. The text never reaches the recommender."""
-    rate_limit(request, "heavy")
+def parse_plan(raw: dict) -> dict:
+    """Keep only plan values that match the fixed lists or safe name patterns."""
+    def strings(key, pattern, limit, lower=False):
+        items = raw.get(key) if isinstance(raw.get(key), list) else []
+        clean = [str(x).strip().lower() if lower else str(x).strip() for x in items]
+        return [x for x in clean if pattern.match(x)][:limit]
+
+    similar = str(raw.get("similar_to") or "").strip()
+    safe_title = 0 < len(similar) <= 60 and similar.isprintable() and not set(similar) & set("<>{}[]`")
+    return {
+        "people": strings("people", NAME, 3),
+        "genres": [g for g in strings("genres", WORD, 3, lower=True) if g in GENRES],
+        "keywords": strings("keywords", WORD, 3, lower=True),
+        "similar_to": similar if safe_title else None,
+        "language": raw.get("language") if raw.get("language") in LANGUAGES else None,
+        "era": raw.get("era") if raw.get("era") in ERAS and raw.get("era") != "any" else None,
+        "tone": raw.get("tone") if raw.get("tone") in TONES else "any",
+        "mood": raw.get("mood") if raw.get("mood") in MOODS else None,
+        "direction": raw.get("direction") if raw.get("direction") in ("match", "flip") else "flip",
+    }
+
+
+def is_empty(plan: dict) -> bool:
+    return not any(plan[k] for k in ("people", "genres", "keywords", "similar_to", "mood")) and plan["tone"] == "any"
+
+
+def plan_summary(plan: dict) -> str:
+    parts = []
+    if plan["mood"]:
+        mood = MOODS[plan["mood"]]
+        parts.append(f"{mood['label']}, {mood[plan['direction']]['label'].lower()}")
+    if plan["tone"] != "any":
+        parts.append(plan["tone"].capitalize())
+    if plan["genres"]:
+        parts.append(" or ".join(plan["genres"]))
+    if plan["people"]:
+        parts.append("with " + ", ".join(plan["people"]))
+    if plan["keywords"]:
+        parts.append("about " + ", ".join(plan["keywords"]))
+    if plan["similar_to"]:
+        parts.append(f"like {plan['similar_to']}")
+    if plan["language"]:
+        parts.append(LANGUAGES[plan["language"]])
+    if plan["era"]:
+        parts.append(ERAS[plan["era"]][0])
+    return " · ".join(parts) or "Popular picks"
+
+
+@app.get("/api/ask")
+async def ask(request: Request, text: str = Query(..., min_length=3, max_length=200), language: str = "en",
+              era: str = "any", length: str = "any", services: str = Query("", max_length=120), family: bool = False,
+              page: int = Page, skip: str = Skip):
+    """Free-text request. The model only fills a search plan; TMDB finds the films; the curator
+    sees the validated plan, never the raw text."""
+    f = guard(request, language, era, length, services, family, bucket="heavy")
     if re.search(CRISIS, text, re.IGNORECASE):
-        return {"mood": "depressed", "direction": "flip", "support": SUPPORT}
-    moods = {k: [m["label"], m["match"]["label"], m["flip"]["label"]] for k, m in MOODS.items()}
+        return {"picks": [], "also_try": [], "support": SUPPORT, "curated": False, "understood": None}
+
     async with httpx.AsyncClient(timeout=10) as client:
-        result = await llm.interpret(client, text, moods)
-    if not result:
-        raise HTTPException(422, "Couldn't read that one. Pick a mood below instead.")
-    if result["crisis"]:
-        return {"mood": "depressed", "direction": "flip", "support": SUPPORT}
-    support = SUPPORT if result["mood"] in SUPPORT_MOODS else None
-    return {"mood": result["mood"], "direction": result["direction"], "support": support}
+        choices = {"genres": sorted(GENRES), "languages": LANGUAGES, "eras": [k for k in ERAS if k != "any"], "tones": TONES,
+                   "moods": {k: [m["label"], m["match"]["label"], m["flip"]["label"]] for k, m in MOODS.items()}}
+        raw = await llm.plan(client, text, choices)
+        if raw is None:
+            raise HTTPException(422, "Couldn't read that request. Try rephrasing, or pick a mood instead.")
+        if raw.get("crisis") is True:
+            return {"picks": [], "also_try": [], "support": SUPPORT, "curated": False, "understood": None}
+        if raw.get("off_topic") is True:
+            raise HTTPException(422, "Ask for films, like 'light-hearted Adam Sandler comedies'.")
+
+        plan = parse_plan(raw)
+        if is_empty(plan) and config.LLM_FAST_MODEL:
+            retry = await llm.plan(client, text, choices, fast=False)
+            plan = parse_plan(retry) if retry and not retry.get("off_topic") else plan
+        if is_empty(plan):
+            raise HTTPException(422, "Couldn't pin that down. Try naming a genre, an actor or a film you liked.")
+        careful = plan["mood"] in SUPPORT_MOODS
+        if plan["mood"] and not (plan["genres"] or plan["people"] or plan["similar_to"]):
+            spec = MOODS[plan["mood"]][plan["direction"]]
+            plan_genres, mood_exclude = spec["genres"][:3], spec.get("exclude", [])
+        else:
+            plan_genres, mood_exclude = plan["genres"], []
+        if plan["era"]:
+            f = f._replace(released=ERAS[plan["era"]][1:])
+        lang = plan["language"] or (None if plan["people"] or plan["similar_to"] else language)
+        people = [i for i in await asyncio.gather(*(tmdb.search_id(client, "person", n) for n in plan["people"])) if i]
+        keywords = [i for i in await asyncio.gather(*(tmdb.search_id(client, "keyword", k) for k in plan["keywords"])) if i]
+        seen = set(parse_ids(skip, 100))
+
+        if plan["similar_to"]:
+            source = await tmdb.search_id(client, "movie", plan["similar_to"])
+            seen.add(source)
+            pool = [m for m in (await tmdb.recommendations(client, source) if source else [])
+                    if m["id"] not in seen and in_range(m, f.released)]
+            candidates = (await screen(client, pool, f, careful))[:20]
+        else:
+            candidates = []
+            genre_ids = [GENRES[g] for g in plan_genres]
+            exclude = [GENRES[g] for g in mood_exclude + (["horror"] if f.family else [])]
+            providers = await tmdb.provider_ids(client, f.services) if f.services else []
+            attempts = [(keywords, genre_ids)]
+            if keywords:
+                attempts.append(([], genre_ids))
+            if genre_ids and people:
+                attempts.append(([], []))
+            for kw, gs in attempts:
+                found = await tmdb.discover(client, lang, gs, exclude, page, min_votes=50 if people else 0,
+                                            released=f.released, max_runtime=f.runtime, providers=providers,
+                                            people=people, keywords=kw)
+                kept = await screen(client, [m for m in found if m["id"] not in seen], f, careful)
+                candidates = kept if len(kept) > len(candidates) else candidates
+                if len(candidates) >= 5:
+                    break
+
+        viewer = f"asked for: {plan_summary(plan)}" + describe(f)
+        result = await curate(client, viewer, candidates[:20], careful)
+    result["understood"] = plan_summary(plan)
+    return result
 
 
 @app.get("/api/wall")

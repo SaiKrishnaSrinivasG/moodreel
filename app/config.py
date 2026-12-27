@@ -14,3 +14,5 @@ LLM_MODEL = os.getenv("LLM_MODEL", "")
 RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "20"))
 HEAVY_PER_MIN = int(os.getenv("HEAVY_PER_MIN", "6"))
 TRUST_PROXY = os.getenv("TRUST_PROXY", "") == "1"
+LLM_FAST_MODEL = os.getenv("LLM_FAST_MODEL", "")
+LLM_REASONING = os.getenv("LLM_REASONING", "low")

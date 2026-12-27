@@ -11,9 +11,15 @@ with ratings, trailer, US streaming options and a "same vibe" row.
 - `app/catalog.py` every fixed choice: languages, genres, moods, eras, runtimes, services, safety lists,
   poster-wall directors. Add or tune options here, nowhere else.
 - `app/tmdb.py` TMDB and OMDb calls, one cached `details` call per film, parsing helpers.
-- `app/llm.py` open-weight model calls: curating candidates and reading free-text moods. Answers cached.
+- `app/llm.py` open-weight model calls: turning Ask text into a search plan, and curating candidates. Answers cached.
 - `app/main.py` routes, validation, filters, safety screening, rate limits, security headers.
 - `static/` plain HTML/CSS/JS, no build step. Self-hosted Instrument Serif font (OFL) in `static/fonts`.
+
+## How Ask works
+1. The fast model turns the request into a plan: people, genres, keywords, similar_to, language, era, tone,
+   and a mood plus direction when the viewer describes a feeling (mood safety rules then apply).
+2. `parse_plan` keeps only valid values. Names resolve to TMDB ids; "similar to" uses TMDB recommendations.
+3. Discover runs with the plan, relaxing keywords, then genres, if too few films match. Then the usual screening and curation.
 
 ## How a recommendation is made
 1. TMDB discover with language, genres, era, runtime and services.
@@ -24,7 +30,8 @@ with ratings, trailer, US streaming options and a "same vibe" row.
 
 ## Rules
 - The model only chooses from candidates TMDB returned. It never invents titles. Keep it that way.
-- Free text from users goes only to `/api/interpret`, which maps it to a fixed mood. It never reaches the curator prompt.
+- Free text from users goes only to `/api/ask`, where the model fills a search plan. `parse_plan` validates every
+  field against `catalog.py` or strict patterns. The raw text never reaches the curator prompt.
 - Crisis wording in free text skips the model and shows support first. Keep `CRISIS` and `DARK_THEMES` in place.
 - Every request input is validated against `catalog.py`.
 - Render all external text with `textContent`, never `innerHTML`. Only `https://` URLs are used in links and images.

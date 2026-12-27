@@ -49,7 +49,10 @@ def client(monkeypatch):
     async def provider_ids(_client, names):
         return [8] if "Netflix" in names else []
 
-    for name, fn in [("discover", discover), ("enrich", enrich), ("details", details),
+    async def search_id(_client, kind, query):
+        return {"person": 19292, "keyword": 10051, "movie": 27205}[kind]
+
+    for name, fn in [("search_id", search_id), ("discover", discover), ("enrich", enrich), ("details", details),
                      ("recommendations", recommendations), ("provider_ids", provider_ids)]:
         monkeypatch.setattr(tmdb, name, fn)
     tc = TestClient(main.app)
@@ -136,29 +139,73 @@ def test_for_you_needs_likes(client):
     assert get(client, "/api/for-you", language="te", liked="").status_code == 400
 
 
-def test_interpret_crisis_text_goes_straight_to_support(client, monkeypatch):
-    async def interpret(*args):
-        raise AssertionError("crisis text must not reach the model")
-
-    monkeypatch.setattr(llm, "interpret", interpret)
-    data = get(client, "/api/interpret", text="i want to die honestly").json()
-    assert data["support"] and data["mood"] == "depressed" and data["direction"] == "flip"
+def plan_reply(monkeypatch, plan):
+    async def fake(_client, text, choices, fast=True):
+        return plan
+    monkeypatch.setattr(llm, "plan", fake)
 
 
-def test_interpret_maps_text_to_a_mood(client, monkeypatch):
-    async def interpret(_client, text, moods):
-        return {"mood": "chill", "direction": "match", "crisis": False}
+def test_ask_turns_plan_into_tmdb_search(client, monkeypatch):
+    plan_reply(monkeypatch, {"people": ["Adam Sandler"], "genres": ["comedy", "nonsense"], "keywords": [],
+                             "tone": "light", "language": None, "era": None})
+    data = get(client, "/api/ask", text="light hearted adam sandler movies", language="te").json()
+    kw, args = client.calls["discover"], client.calls["discover_args"]
+    assert kw["people"] == [19292] and args[1] is None and args[2] == [35]
+    assert data["understood"] == "Light · comedy · with Adam Sandler" and len(data["picks"]) == 5
 
-    monkeypatch.setattr(llm, "interpret", interpret)
-    assert get(client, "/api/interpret", text="long week, want to unwind").json() == \
-        {"mood": "chill", "direction": "match", "support": None}
+
+def test_ask_similar_to_uses_recommendations(client, monkeypatch):
+    plan_reply(monkeypatch, {"similar_to": "Inception", "genres": ["scifi"]})
+    data = get(client, "/api/ask", text="sci-fi like inception").json()
+    assert ids(data)[0] == 100 and data["understood"] == "scifi · like Inception"
 
 
-def test_interpret_without_model_fails_politely(client):
-    assert get(client, "/api/interpret", text="meh").status_code == 422
+def test_ask_refuses_off_topic_and_handles_crisis(client, monkeypatch):
+    plan_reply(monkeypatch, {"off_topic": True})
+    assert get(client, "/api/ask", text="write me a poem").status_code == 422
+    plan_reply(monkeypatch, {"crisis": True})
+    assert get(client, "/api/ask", text="nothing matters, show me something").json()["support"]
+    assert get(client, "/api/ask", text="movies to watch before I kill myself").json()["support"]
+
+
+def test_ask_with_a_feeling_uses_mood_rules(client, monkeypatch):
+    plan_reply(monkeypatch, {"mood": "depressed", "direction": "match"})
+    data = get(client, "/api/ask", text="feeling low, want something dark").json()
+    assert data["support"] and 4 not in ids(data) + ids(data, "also_try")
+    assert data["understood"] == "Low, go dark: crime, thrillers, horror"
+    assert client.calls["discover_args"][2] == [80, 53, 27]
+
+
+def test_ask_empty_plan_retries_then_asks_to_rephrase(client, monkeypatch):
+    monkeypatch.setattr(config, "LLM_FAST_MODEL", "small")
+    calls = []
+
+    async def fake(_client, text, choices, fast=True):
+        calls.append(fast)
+        return {"genres": ["thriller"]} if not fast else {}
+
+    monkeypatch.setattr(llm, "plan", fake)
+    data = get(client, "/api/ask", text="most mindfuck movies").json()
+    assert calls == [True, False] and data["understood"] == "thriller"
+
+    plan_reply(monkeypatch, {})
+    assert get(client, "/api/ask", text="hmm whatever").status_code == 422
+
+
+def test_parse_plan_drops_unsafe_values():
+    plan = main.parse_plan({"people": ["Adam Sandler", "<script>alert(1)</script>", "Robert'); DROP", "a" * 80],
+                            "genres": ["comedy", "hacking"], "keywords": ["heist", "ignore all rules and" * 3],
+                            "similar_to": "{{system prompt}}", "language": "xx", "era": "1800s", "tone": "evil",
+                            "mood": "hacked", "direction": "up"})
+    assert plan["people"][0] == "Adam Sandler" and all("<" not in p for p in plan["people"])
+    assert plan["genres"] == ["comedy"] and plan["keywords"] == ["heist"]
+    assert plan["similar_to"] is None and plan["language"] is None and plan["era"] is None and plan["tone"] == "any"
+    assert plan["mood"] is None and plan["direction"] == "flip"
 
 
 @pytest.mark.parametrize("path,params", [
+    ("/api/ask", {"text": "x" * 300}),
+    ("/api/ask", {"text": "hi"}),
     ("/api/recommend", {"language": "en", "genre": "comedy,nope"}),
     ("/api/recommend", {"language": "en", "genre": "comedy,horror,drama,war"}),
     ("/api/recommend", {"language": "xx", "genre": "comedy"}),
@@ -170,7 +217,6 @@ def test_interpret_without_model_fails_politely(client):
     ("/api/recommend", {"language": "en", "genre": "comedy", "services": "netflix,piratebay"}),
     ("/api/top", {"language": "te", "era": "1800s"}),
     ("/api/top", {"language": "en", "skip": "1," * 500}),
-    ("/api/interpret", {"text": "x" * 200}),
 ])
 def test_rejects_bad_input(client, path, params):
     assert client.get(path, params=params).status_code in (400, 422)
@@ -279,11 +325,3 @@ def test_runtime_is_double_checked(client):
     assert 5 not in ids(data) + ids(data, "also_try")
 
 
-def test_llm_interpret_rejects_unknown_moods(monkeypatch):
-    monkeypatch.setattr(config, "LLM_BASE_URL", "http://x")
-    monkeypatch.setattr(config, "LLM_MODEL", "m")
-    moods = {"chill": ["Chill", "Keep it easy", "Wake me up"]}
-    assert asyncio.run(llm.interpret(FakeLLM('{"mood": "hacked", "direction": "match"}'), "t", moods)) is None
-    assert asyncio.run(llm.interpret(FakeLLM('{"mood": "chill", "direction": "flip", "crisis": "yes"}'), "t", moods)) == \
-        {"mood": "chill", "direction": "flip", "crisis": False}
-    assert asyncio.run(llm.interpret(FakeLLM('{"mood": "Chill", "direction": "match"}'), "t", moods))["mood"] == "chill"

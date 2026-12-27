@@ -138,3 +138,6 @@ DARK_THEMES = {"suicide", "suicide attempt", "suicidal", "self-harm", "self harm
 
 # Free-text mood descriptions that should always surface support first
 CRISIS = r"suicid|kill (my ?self|me)|end (it all|my life)|want to die|self[- ]?harm|hurt(ing)? myself|no reason to live"
+
+# Tones the Ask box can request; used only to brief the curator
+TONES = ["any", "light", "funny", "feel-good", "romantic", "thoughtful", "dark", "intense", "scary", "action-packed"]

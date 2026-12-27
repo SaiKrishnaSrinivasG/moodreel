@@ -63,16 +63,22 @@ def provider_matches(name: str, names: list) -> bool:
     return "Channel" not in name and any(name == n or name.startswith(n + " ") for n in names)
 
 
-async def discover(client, language: str, genres: list, exclude: list, page: int, min_votes: int = 0,
-                   released: tuple = (None, None), max_runtime=None, providers: list = ()) -> list:
+async def discover(client, language, genres: list, exclude: list, page: int, min_votes: int = 0,
+                   released: tuple = (None, None), max_runtime=None, providers: list = (),
+                   people: list = (), keywords: list = ()) -> list:
     params = {
         **_key(),
-        "with_original_language": language,
         "sort_by": "vote_average.desc",
-        "vote_count.gte": min_votes or (300 if language == "en" else 40),
+        "vote_count.gte": min_votes or (300 if language in ("en", None) else 40),
         "include_adult": "false",
         "page": page,
     }
+    if language:
+        params["with_original_language"] = language
+    if people:
+        params["with_people"] = "|".join(map(str, people))
+    if keywords:
+        params["with_keywords"] = "|".join(map(str, keywords))
     if genres:
         params["with_genres"] = "|".join(map(str, genres))
     if exclude:
@@ -92,6 +98,18 @@ async def discover(client, language: str, genres: list, exclude: list, page: int
 async def provider_ids(client, names: list) -> list:
     data = await _get(client, f"{TMDB}/watch/providers/movie", {**_key(), "watch_region": "US"})
     return [p["provider_id"] for p in data.get("results", []) if provider_matches(p.get("provider_name", ""), names)]
+
+
+async def search_id(client, kind: str, query: str):
+    """First TMDB match for a person, keyword or movie name, or None."""
+    try:
+        data = await _get(client, f"{TMDB}/search/{kind}", {**_key(), "query": query, "include_adult": "false"})
+    except (httpx.HTTPError, ValueError):
+        return None
+    results = data.get("results", [])
+    if kind == "movie":
+        results = sorted(results[:5], key=lambda m: m.get("vote_count", 0), reverse=True)
+    return results[0]["id"] if results else None
 
 
 async def recommendations(client, movie_id: int) -> list:

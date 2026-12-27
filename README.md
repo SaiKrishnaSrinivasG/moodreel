@@ -8,7 +8,7 @@ I was bored and wanted to create a movie recommendation app, so I built this wit
 
 ## Features
 - Moods with two directions (lean into it, or change it), genres, top rated, and "For you" from your likes
-- Describe your mood in your own words; a model maps it onto one of the fixed moods
+- Ask in plain words: "light-hearted Adam Sandler comedies", "sci-fi like Inception", or "feeling low, want something funny"
 - Filters: release era, runtime, your streaming services, family friendly
 - Details sheet with trailer, cast, director, age rating and every streaming option
 - Watchlist, likes and skips saved only in the browser
@@ -17,7 +17,8 @@ I was bored and wanted to create a movie recommendation app, so I built this wit
 - Python 3.11+, FastAPI, plain HTML/CSS/JS (no build step)
 - [TMDB](https://www.themoviedb.org/settings/api) for films, trailers and streaming data (JustWatch), free
 - [OMDb](https://www.omdbapi.com/apikey.aspx) for IMDb, Rotten Tomatoes and Metacritic ratings, free tier
-- Any OpenAI-compatible endpoint for an open-weight model, e.g. Groq's free `openai/gpt-oss-120b`, or Ollama locally
+- Any OpenAI-compatible endpoint for an open-weight model, e.g. Groq's free `openai/gpt-oss-120b`, or Ollama locally.
+  Groq's free tier allows about 100 requests a day per model, so quick jobs use a second model (`LLM_FAST_MODEL`).
 
 ## Run locally
 ```
